@@ -118,9 +118,28 @@ public class RocketMQSink<T> extends TwoPhaseCommitSinkFunction<T, String, Strin
     @Override
     public void open(OpenContext openContext) throws Exception {
         super.open(openContext);
-        this.activeTransactions = new ConcurrentHashMap<>();
-        this.transactionMessages = new ConcurrentHashMap<>();
-        initProducer();
+        ensureInitialized();
+    }
+
+    /**
+     * Lazy-initialize the producer and supporting maps.
+     *
+     * <p>Flink's {@code TwoPhaseCommitSinkFunction} lifecycle calls
+     * {@code initializeState()} before {@code open()}, and
+     * {@code initializeState()} triggers {@code beginTransaction()}.
+     * Therefore the producer MUST be initialized lazily on first use,
+     * not solely in {@code open()}.
+     */
+    private void ensureInitialized() throws Exception {
+        if (activeTransactions == null) {
+            activeTransactions = new ConcurrentHashMap<>();
+        }
+        if (transactionMessages == null) {
+            transactionMessages = new ConcurrentHashMap<>();
+        }
+        if (producer == null) {
+            initProducer();
+        }
     }
 
     private void initProducer() throws Exception {
@@ -155,6 +174,7 @@ public class RocketMQSink<T> extends TwoPhaseCommitSinkFunction<T, String, Strin
 
     @Override
     protected String beginTransaction() throws Exception {
+        ensureInitialized();
         Transaction txn = producer.beginTransaction();
         String txnId = UUID.randomUUID().toString();
         activeTransactions.put(txnId, txn);
