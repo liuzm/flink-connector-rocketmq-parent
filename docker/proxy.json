@@ -8,5 +8,9 @@
   "heartbeatSyncerExecutorNums": 1,
   "startupControllerMode": false,
   "longPollingEnabled": true,
-  "longPollingReserveTimeInMillis": 100
+  "longPollingReserveTimeInMillis": 100,
+  "topicQueueConfig": {
+    "autoCreateTopicEnable": true,
+    "defaultTopicQueueNums": 4
+  }
 }
