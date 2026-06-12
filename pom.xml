@@ -15,6 +15,7 @@
 
   <modules>
     <module>flink-connector-rocketmq</module>
+    <module>flink-connector-rocketmq-examples</module>
   </modules>
 
   <properties>

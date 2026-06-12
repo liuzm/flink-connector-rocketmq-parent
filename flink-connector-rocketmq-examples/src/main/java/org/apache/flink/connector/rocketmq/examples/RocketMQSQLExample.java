@@ -12,10 +12,10 @@ import org.apache.flink.table.api.bridge.java.StreamTableEnvironment;
  * 1. 启动 RocketMQ 5.5.0 集群（gRPC Proxy 端口 8081）
  * 2. 创建 source topic：test-sql-source
  * 3. 创建 sink topic：test-sql-sink
- * 4. 向 source topic 发送一些 JSON 格式的消息
+ * 4. 向 source topic 发送一些 CSV 格式的消息（如："1,Hello,1000"）
  * 
  * 运行命令：
- * mvn exec:java -Dexec.mainClass="org.apache.flink.connector.rocketmq.examples.RocketMQSQLExample"
+ * mvn exec:java -Dexec.mainClass="org.apache.flink.connector.rocketmq.examples.RocketMQSQLExample" -pl flink-connector-rocketmq-examples
  */
 public class RocketMQSQLExample {
 
@@ -31,13 +31,12 @@ public class RocketMQSQLExample {
         TableEnvironment tableEnv = TableEnvironment.create(settings);
 
         // Step 2: 创建 Source 表（从 RocketMQ 读取）
-        // 注意：需要提前向 source topic 发送 JSON 格式的消息
+        // 使用 CSV 格式（内置，无需额外依赖）
+        // 消息格式示例："1,Hello RocketMQ,1000"
         String sourceDDL = "CREATE TABLE rocketmq_source (" +
                 "  id INT," +
                 "  message STRING," +
-                "  timestamp BIGINT," +
-                "  topic STRING METADATA VIRTUAL," +  // 元数据：topic
-                "  tag STRING METADATA VIRTUAL" +     // 元数据：tag
+                "  timestamp BIGINT" +
                 ") WITH (" +
                 "  'connector' = 'rocketmq'," +
                 "  'topic' = 'test-sql-source'," +
@@ -48,7 +47,7 @@ public class RocketMQSQLExample {
                 "  'scan.poll-timeout-ms' = '3000'," +
                 "  'scan.invisible-duration-ms' = '30000'," +  // 必须 > checkpoint interval * 3
                 "  'tls.enabled' = 'false'," +
-                "  'format' = 'json'" +  // 使用 JSON 格式解析消息
+                "  'format' = 'csv'" +  // 使用 CSV 格式（内置，无需额外依赖）
                 ")";
 
         // Step 3: 创建 Sink 表（写入 RocketMQ）
@@ -63,7 +62,7 @@ public class RocketMQSQLExample {
                 "  'producer-group' = 'flink-sql-producer-group'," +
                 "  'sink.exactly-once' = 'true'," +  // 启用 Exactly-Once
                 "  'tls.enabled' = 'false'," +
-                "  'format' = 'json'" +  // 使用 JSON 格式写入消息
+                "  'format' = 'csv'" +  // 使用 CSV 格式
                 ")";
 
         // Step 4: 执行 DDL
@@ -86,5 +85,6 @@ public class RocketMQSQLExample {
         System.out.println("Flink SQL job started successfully!");
         System.out.println("Waiting for messages from topic: test-sql-source");
         System.out.println("Output will be written to topic: test-sql-sink");
+        System.out.println("Message format: CSV (e.g., \"1,Hello,1000\")");
     }
 }
