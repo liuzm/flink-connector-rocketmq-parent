@@ -159,9 +159,12 @@ public class RocketMQSink<T> extends TwoPhaseCommitSinkFunction<T, String, Strin
             cfgBuilder.setCredentialProvider(credentialsProvider);
         }
 
+        // NOTE: Do NOT call setTopics() here — it forces an immediate route lookup
+        // on the NameServer and fails with 404 if the topic doesn't exist yet.
+        // With autoCreateTopicEnable=true on the broker, the topic will be
+        // auto-created on the first send, and the route is discovered lazily.
         ProducerBuilder producerBuilder = provider.newProducerBuilder()
-                .setClientConfiguration(cfgBuilder.build())
-                .setTopics(config.getTopic());
+                .setClientConfiguration(cfgBuilder.build());
 
         producer = producerBuilder.build();
 

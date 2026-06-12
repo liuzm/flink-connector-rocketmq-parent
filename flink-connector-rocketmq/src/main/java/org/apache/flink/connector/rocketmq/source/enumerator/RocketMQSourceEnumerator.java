@@ -138,6 +138,10 @@ public class RocketMQSourceEnumerator
     /**
      * Discover MessageQueues via RocketMQ gRPC Proxy.
      * This runs in the enumerator thread.
+     *
+     * <p>If the topic does not exist yet (e.g. autoCreateTopic hasn't triggered),
+     * the SimpleConsumer build will fail with a 404. We catch this and return
+     * an empty list — the next periodic discovery cycle will retry.
      */
     private List<RocketMQPartitionSplit> discoverNewPartitions() {
         List<RocketMQPartitionSplit> discovered = new ArrayList<>();
@@ -160,16 +164,27 @@ public class RocketMQSourceEnumerator
 
             ClientConfiguration clientConfig = configBuilder.build();
 
-            // Use SimpleConsumer to query queue metadata
-            SimpleConsumerBuilder consumerBuilder = provider.newSimpleConsumerBuilder()
-                    .setClientConfiguration(clientConfig)
-                    .setConsumerGroup(config.getConsumerGroup())
-                    .setAwaitDuration(Duration.ofMillis(config.getPollTimeoutMs()))
-                    .setSubscriptionExpressions(
-                            Collections.singletonMap(config.getTopic(),
-                                    new FilterExpression("*")));
+            // Use SimpleConsumer to query queue metadata.
+            // If the topic does not exist, build() may throw NotFoundException (40402).
+            // In that case we simply return an empty list and retry on the next cycle.
+            SimpleConsumer consumer = null;
+            try {
+                consumer = provider.newSimpleConsumerBuilder()
+                        .setClientConfiguration(clientConfig)
+                        .setConsumerGroup(config.getConsumerGroup())
+                        .setAwaitDuration(Duration.ofMillis(config.getPollTimeoutMs()))
+                        .setSubscriptionExpressions(
+                                Collections.singletonMap(config.getTopic(),
+                                        new FilterExpression("*")))
+                        .build();
+            } catch (Exception e) {
+                // Topic route not found — topic may not exist yet
+                LOG.info("Topic '{}' not found in NameServer (will retry on next discovery cycle): {}",
+                        config.getTopic(), e.getMessage());
+                return discovered;
+            }
 
-            try (SimpleConsumer consumer = consumerBuilder.build()) {
+            try {
                 // RocketMQ 5 auto-partitions; we create one split per parallelism slot.
                 // In production: use AdminClient to list actual MessageQueues.
                 int parallelism = Math.max(context.currentParallelism(), 1);
@@ -187,6 +202,10 @@ public class RocketMQSourceEnumerator
                         discovered.add(split);
                         LOG.info("Discovered new split: {}", split);
                     }
+                }
+            } finally {
+                if (consumer != null) {
+                    consumer.close();
                 }
             }
         } catch (Exception e) {

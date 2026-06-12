@@ -74,39 +74,72 @@ public class RocketMQSourceReader<T> implements SourceReader<T, RocketMQPartitio
     @Override
     public void start() {
         LOG.info("Starting RocketMQSourceReader, subtask: {}", context.getIndexOfSubtask());
-        try {
-            ClientServiceProvider provider = ClientServiceProvider.loadService();
+        initConsumerWithRetry();
+    }
 
-            // ClientConfigurationBuilder is a standalone class in rocketmq-client-java 5.x
-            ClientConfigurationBuilder clientConfigBuilder = ClientConfiguration.newBuilder()
-                    .setEndpoints(config.getEndpoints());
+    /**
+     * Initialize SimpleConsumer with retry logic.
+     *
+     * <p>If the topic doesn't exist yet (autoCreateTopic hasn't triggered),
+     * the SimpleConsumer build will fail with NotFoundException (40402).
+     * We retry with exponential backoff until the topic is available.
+     */
+    private void initConsumerWithRetry() {
+        int attempt = 0;
+        long backoffMs = 1000L;
+        final int maxAttempts = config.getMaxRetries();
 
-            if (config.isTlsEnabled()) {
-                clientConfigBuilder.enableSsl(true);
+        while (true) {
+            attempt++;
+            try {
+                ClientServiceProvider provider = ClientServiceProvider.loadService();
+
+                ClientConfigurationBuilder clientConfigBuilder = ClientConfiguration.newBuilder()
+                        .setEndpoints(config.getEndpoints());
+
+                if (config.isTlsEnabled()) {
+                    clientConfigBuilder.enableSsl(true);
+                }
+
+                if (config.isAclEnabled()) {
+                    SessionCredentialsProvider credentialsProvider =
+                            new StaticSessionCredentialsProvider(
+                                    config.getAccessKey(), config.getSecretKey());
+                    clientConfigBuilder.setCredentialProvider(credentialsProvider);
+                }
+
+                ClientConfiguration clientConfiguration = clientConfigBuilder.build();
+
+                SimpleConsumerBuilder consumerBuilder = provider.newSimpleConsumerBuilder()
+                        .setClientConfiguration(clientConfiguration)
+                        .setConsumerGroup(config.getConsumerGroup())
+                        .setAwaitDuration(Duration.ofMillis(config.getPollTimeoutMs()))
+                        .setSubscriptionExpressions(Collections.singletonMap(
+                                config.getTopic(), new FilterExpression(config.getTag())));
+
+                consumer = consumerBuilder.build();
+
+                LOG.info("RocketMQ SimpleConsumer created for group: {}, topic: {}",
+                        config.getConsumerGroup(), config.getTopic());
+                return;
+            } catch (Exception e) {
+                if (attempt >= maxAttempts) {
+                    throw new RuntimeException(
+                            "Failed to create RocketMQ consumer after " + maxAttempts
+                                    + " attempts. Topic '" + config.getTopic()
+                                    + "' may not exist.", e);
+                }
+                LOG.warn("Failed to create RocketMQ consumer (attempt {}/{}), "
+                                + "topic '{}' may not exist yet, retrying in {}ms: {}",
+                        attempt, maxAttempts, config.getTopic(), backoffMs, e.getMessage());
+                try {
+                    Thread.sleep(backoffMs);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException("Interrupted while retrying consumer init", ie);
+                }
+                backoffMs = Math.min(backoffMs * 2, 30_000L);
             }
-
-            if (config.isAclEnabled()) {
-                SessionCredentialsProvider credentialsProvider =
-                        new StaticSessionCredentialsProvider(
-                                config.getAccessKey(), config.getSecretKey());
-                clientConfigBuilder.setCredentialProvider(credentialsProvider);
-            }
-
-            ClientConfiguration clientConfiguration = clientConfigBuilder.build();
-
-            // SimpleConsumerBuilder is a standalone class in rocketmq-client-java 5.x
-            SimpleConsumerBuilder consumerBuilder = provider.newSimpleConsumerBuilder()
-                    .setClientConfiguration(clientConfiguration)
-                    .setConsumerGroup(config.getConsumerGroup())
-                    .setAwaitDuration(Duration.ofMillis(config.getPollTimeoutMs()))
-                    .setSubscriptionExpressions(Collections.singletonMap(
-                            config.getTopic(), new FilterExpression(config.getTag())));
-
-            consumer = consumerBuilder.build();
-
-            LOG.info("RocketMQ SimpleConsumer created for group: {}", config.getConsumerGroup());
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to create RocketMQ consumer", e);
         }
     }
 

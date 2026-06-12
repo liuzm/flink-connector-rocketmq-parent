@@ -41,7 +41,7 @@ services:
         condition: service_healthy
     environment:
       JAVA_OPT_EXT: "-server -Xms512m -Xmx512m"
-    command: sh mqbroker -n namesrv:9876 --enable-proxy false
+    command: sh mqbroker -n namesrv:9876 --enable-proxy false -c /home/rocketmq/rocketmq-5.5.0/conf/broker.conf
     volumes:
       - ./docker/broker.conf:/home/rocketmq/rocketmq-5.5.0/conf/broker.conf:ro
       - rmq-broker-store:/home/rocketmq/store
