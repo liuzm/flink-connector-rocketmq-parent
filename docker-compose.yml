@@ -3,9 +3,10 @@ version: "3.8"
 # RocketMQ 5.5.0 cluster with gRPC Proxy for Flink integration testing
 #
 # Topology:
-#   NameServer  → NameServer endpoint
-#   Broker      → REMOTING broker (stores messages)
-#   Proxy       → gRPC Proxy (Flink uses this endpoint: port 8081)
+#   namesrv  → NameServer endpoint (port 9876)
+#   broker   → Remoting broker (stores messages)
+#   proxy    → gRPC Proxy (Flink uses this endpoint: port 8081)
+#   dashboard → Web UI (port 18080)
 #
 # Usage:
 #   docker compose up -d
@@ -22,7 +23,9 @@ services:
     environment:
       JAVA_OPT_EXT: "-server -Xms256m -Xmx256m"
     healthcheck:
-      test: ["CMD", "sh", "-c", "echo status | nc localhost 9876"]
+      # nc is NOT available in apache/rocketmq image.
+      # Use bash /dev/tcp to check TCP port connectivity.
+      test: ["CMD", "bash", "-c", "timeout 3 bash -c 'cat < /dev/null > /dev/tcp/localhost/9876'"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -46,7 +49,7 @@ services:
       - ./docker/broker.conf:/home/rocketmq/rocketmq-5.5.0/conf/broker.conf:ro
       - rmq-broker-store:/home/rocketmq/store
     healthcheck:
-      test: ["CMD", "sh", "-c", "echo status | nc localhost 10911"]
+      test: ["CMD", "bash", "-c", "timeout 3 bash -c 'cat < /dev/null > /dev/tcp/localhost/10911'"]
       interval: 10s
       timeout: 5s
       retries: 15
@@ -68,7 +71,7 @@ services:
     volumes:
       - ./docker/proxy.json:/home/rocketmq/rocketmq-5.5.0/conf/rmq-proxy.json:ro
     healthcheck:
-      test: ["CMD", "sh", "-c", "nc -z localhost 8081"]
+      test: ["CMD", "bash", "-c", "timeout 3 bash -c 'cat < /dev/null > /dev/tcp/localhost/8081'"]
       interval: 10s
       timeout: 5s
       retries: 15
