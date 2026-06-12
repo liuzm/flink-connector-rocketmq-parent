@@ -1,0 +1,12 @@
+{
+  "rocketMQClusterName": "DefaultCluster",
+  "grpcServerPort": 8081,
+  "httpServerPort": 8080,
+  "brokerConfigPath": "",
+  "channelExpiredTimeout": 1000,
+  "heartbeatSyncerPeriod": 10,
+  "heartbeatSyncerExecutorNums": 1,
+  "startupControllerMode": false,
+  "longPollingEnabled": true,
+  "longPollingReserveTimeInMillis": 100
+}

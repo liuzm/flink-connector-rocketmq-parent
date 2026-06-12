@@ -1,0 +1,96 @@
+version: "3.8"
+
+# RocketMQ 5.5.0 cluster with gRPC Proxy for Flink integration testing
+#
+# Topology:
+#   NameServer  → NameServer endpoint
+#   Broker      → REMOTING broker (stores messages)
+#   Proxy       → gRPC Proxy (Flink uses this endpoint: port 8081)
+#
+# Usage:
+#   docker compose up -d
+#   # Wait ~30s for cluster to stabilize
+#   docker compose logs -f proxy
+
+services:
+  namesrv:
+    image: apache/rocketmq:5.5.0
+    container_name: rmq-namesrv
+    ports:
+      - "9876:9876"
+    command: sh mqnamesrv
+    environment:
+      JAVA_OPT_EXT: "-server -Xms256m -Xmx256m"
+    healthcheck:
+      test: ["CMD", "sh", "-c", "echo status | nc localhost 9876"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - rocketmq-net
+
+  broker:
+    image: apache/rocketmq:5.5.0
+    container_name: rmq-broker
+    ports:
+      - "10909:10909"
+      - "10911:10911"
+      - "10912:10912"
+    depends_on:
+      namesrv:
+        condition: service_healthy
+    environment:
+      JAVA_OPT_EXT: "-server -Xms512m -Xmx512m"
+    command: sh mqbroker -n namesrv:9876 --enable-proxy false
+    volumes:
+      - ./docker/broker.conf:/home/rocketmq/rocketmq-5.5.0/conf/broker.conf:ro
+      - rmq-broker-store:/home/rocketmq/store
+    healthcheck:
+      test: ["CMD", "sh", "-c", "echo status | nc localhost 10911"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    networks:
+      - rocketmq-net
+
+  proxy:
+    image: apache/rocketmq:5.5.0
+    container_name: rmq-proxy
+    ports:
+      - "8081:8081"   # gRPC Proxy port (used by Flink connector)
+      - "8080:8080"   # HTTP Proxy port
+    depends_on:
+      broker:
+        condition: service_healthy
+    environment:
+      JAVA_OPT_EXT: "-server -Xms256m -Xmx256m"
+    command: sh mqproxy -n namesrv:9876
+    volumes:
+      - ./docker/proxy.json:/home/rocketmq/rocketmq-5.5.0/conf/rmq-proxy.json:ro
+    healthcheck:
+      test: ["CMD", "sh", "-c", "nc -z localhost 8081"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    networks:
+      - rocketmq-net
+
+  # Dashboard for manual inspection
+  dashboard:
+    image: apacherocketmq/rocketmq-dashboard:latest
+    container_name: rmq-dashboard
+    ports:
+      - "18080:8080"
+    environment:
+      JAVA_OPTS: "-Drocketmq.namesrv.addr=namesrv:9876"
+    depends_on:
+      - namesrv
+    networks:
+      - rocketmq-net
+
+volumes:
+  rmq-broker-store:
+
+networks:
+  rocketmq-net:
+    driver: bridge

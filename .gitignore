@@ -1,0 +1,27 @@
+# Compiled
+target/
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build
+*.jar
+*.war
+*.log
+
+# Maven
+*.flattened-pom.xml
+
+# Temp
+*.tmp
+*.bak

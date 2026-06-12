@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flink RocketMQ 5 Connector — 项目总览</title>
+<style>
+  :root {
+    --bg: #f8f9fb;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --success: #16a34a;
+    --warning: #d97706;
+    --danger: #dc2626;
+    --text: #1e293b;
+    --muted: #64748b;
+    --code-bg: #f1f5f9;
+    --accent: #7c3aed;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+         background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.6; }
+  .container { max-width: 1100px; margin: 0 auto; padding: 24px; }
+
+  /* Header */
+  .header { background: linear-gradient(135deg, #1e40af 0%, #7c3aed 100%);
+            color: white; padding: 32px; border-radius: 16px; margin-bottom: 24px;
+            position: relative; overflow: hidden; }
+  .header::before { content: ''; position: absolute; top: -40px; right: -40px;
+                    width: 200px; height: 200px; background: rgba(255,255,255,0.05);
+                    border-radius: 50%; }
+  .header h1 { font-size: 24px; font-weight: 700; margin-bottom: 6px; }
+  .header p { opacity: 0.85; font-size: 13px; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .badge { background: rgba(255,255,255,0.18); padding: 3px 10px; border-radius: 20px;
+           font-size: 11px; font-weight: 600; }
+
+  /* Grid */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+
+  /* Cards */
+  .card { background: var(--card); border: 1px solid var(--border);
+          border-radius: 12px; padding: 20px; }
+  .card-title { font-size: 13px; font-weight: 700; color: var(--muted);
+                text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 14px;
+                display: flex; align-items: center; gap: 6px; }
+  .card-title .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .dot-blue { background: var(--primary); }
+  .dot-green { background: var(--success); }
+  .dot-purple { background: var(--accent); }
+  .dot-orange { background: var(--warning); }
+
+  /* Architecture SVG */
+  .arch-card { margin-bottom: 16px; }
+  svg.arch { width: 100%; height: auto; }
+
+  /* Feature table */
+  .feature-table { width: 100%; border-collapse: collapse; }
+  .feature-table th { font-size: 11px; font-weight: 700; color: var(--muted);
+                      text-transform: uppercase; padding: 6px 10px;
+                      border-bottom: 2px solid var(--border); text-align: left; }
+  .feature-table td { padding: 7px 10px; border-bottom: 1px solid var(--border);
+                      vertical-align: top; font-size: 13px; }
+  .feature-table tr:last-child td { border-bottom: none; }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 20px;
+          font-size: 11px; font-weight: 600; }
+  .chip-green { background: #dcfce7; color: #15803d; }
+  .chip-blue  { background: #dbeafe; color: #1d4ed8; }
+  .chip-purple { background: #ede9fe; color: #6d28d9; }
+
+  /* Code blocks */
+  pre { background: var(--code-bg); border: 1px solid var(--border);
+        border-radius: 8px; padding: 14px 16px; font-size: 12px;
+        font-family: 'JetBrains Mono', 'Fira Code', monospace;
+        overflow-x: auto; line-height: 1.7; }
+  .kw { color: #7c3aed; font-weight: 600; }
+  .str { color: #16a34a; }
+  .cmt { color: #94a3b8; font-style: italic; }
+  .cls { color: #2563eb; font-weight: 600; }
+  .fn { color: #d97706; }
+
+  /* Flow steps */
+  .flow { display: flex; flex-direction: column; gap: 0; }
+  .flow-step { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; }
+  .flow-step:not(:last-child) { border-bottom: 1px solid var(--border); }
+  .step-num { width: 24px; height: 24px; border-radius: 50%; display: flex;
+              align-items: center; justify-content: center; font-size: 11px;
+              font-weight: 700; flex-shrink: 0; margin-top: 1px; }
+  .step-blue   { background: #dbeafe; color: var(--primary); }
+  .step-green  { background: #dcfce7; color: var(--success); }
+  .step-purple { background: #ede9fe; color: var(--accent); }
+  .step-orange { background: #fef3c7; color: var(--warning); }
+  .step-red    { background: #fee2e2; color: var(--danger); }
+  .step-body h4 { font-size: 13px; font-weight: 600; }
+  .step-body p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  /* File tree */
+  .tree { font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.8;
+          background: var(--code-bg); border: 1px solid var(--border);
+          border-radius: 8px; padding: 14px 16px; }
+  .tree-dir { color: var(--primary); font-weight: 600; }
+  .tree-file { color: var(--text); }
+  .tree-note { color: var(--muted); font-style: italic; }
+
+  /* Footer */
+  .footer { text-align: center; color: var(--muted); font-size: 12px;
+            padding: 20px 0 8px; border-top: 1px solid var(--border); margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <div class="header">
+    <h1>⚡ Flink RocketMQ 5 Connector</h1>
+    <p>生产级 Apache Flink 2.2.x × Apache RocketMQ 5.5.0 集成方案</p>
+    <div class="badges">
+      <span class="badge">Flink 2.2.x</span>
+      <span class="badge">RocketMQ 5.5.0</span>
+      <span class="badge">gRPC Proxy</span>
+      <span class="badge">Exactly-Once</span>
+      <span class="badge">Flink SQL</span>
+      <span class="badge">2PC Txn</span>
+    </div>
+  </div>
+
+  <!-- Architecture -->
+  <div class="card arch-card">
+    <div class="card-title"><span class="dot dot-blue"></span>整体架构</div>
+    <svg class="arch" viewBox="0 0 1000 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <!-- Background layers -->
+      <rect x="10" y="10" width="980" height="320" rx="14" fill="#f8faff" stroke="#c7d2fe" stroke-width="1.5"/>
+
+      <!-- Flink Job Manager -->
+      <rect x="30" y="30" width="200" height="120" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="130" y="52" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">Job Manager</text>
+      <rect x="46" y="62" width="168" height="36" rx="6" fill="#dbeafe" stroke="#3b82f6" stroke-width="1"/>
+      <text x="130" y="75" text-anchor="middle" font-size="10" font-weight="600" fill="#1e40af">RocketMQSourceEnumerator</text>
+      <text x="130" y="89" text-anchor="middle" font-size="9" fill="#3b82f6">发现队列 / 分配 Split</text>
+      <rect x="46" y="104" width="168" height="36" rx="6" fill="#e0e7ff" stroke="#6366f1" stroke-width="1"/>
+      <text x="130" y="117" text-anchor="middle" font-size="10" font-weight="600" fill="#4338ca">EnumState Checkpoint</text>
+      <text x="130" y="131" text-anchor="middle" font-size="9" fill="#6366f1">assigned + unassigned splits</text>
+
+      <!-- Task Manager -->
+      <rect x="260" y="30" width="420" height="230" rx="10" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5"/>
+      <text x="470" y="52" text-anchor="middle" font-size="11" font-weight="700" fill="#15803d">Task Manager (×N subtasks)</text>
+
+      <!-- Source Reader -->
+      <rect x="278" y="62" width="185" height="185" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1"/>
+      <text x="370" y="80" text-anchor="middle" font-size="10" font-weight="700" fill="#14532d">RocketMQSourceReader</text>
+      <rect x="288" y="88" width="165" height="24" rx="4" fill="white" stroke="#86efac" stroke-width="1"/>
+      <text x="370" y="104" text-anchor="middle" font-size="9" fill="#166534">SimpleConsumer (gRPC)</text>
+      <rect x="288" y="118" width="165" height="24" rx="4" fill="white" stroke="#86efac" stroke-width="1"/>
+      <text x="370" y="134" text-anchor="middle" font-size="9" fill="#166534">pollNext() → buffer msg</text>
+      <rect x="288" y="148" width="165" height="24" rx="4" fill="white" stroke="#86efac" stroke-width="1"/>
+      <text x="370" y="164" text-anchor="middle" font-size="9" fill="#166534">snapshotState() splits</text>
+      <rect x="288" y="178" width="165" height="28" rx="4" fill="#bbf7d0" stroke="#4ade80" stroke-width="1"/>
+      <text x="370" y="192" text-anchor="middle" font-size="9" font-weight="700" fill="#14532d">✓ notifyCheckpointComplete</text>
+      <text x="370" y="205" text-anchor="middle" font-size="9" fill="#166534">ACK all buffered messages</text>
+      <rect x="288" y="212" width="165" height="24" rx="4" fill="white" stroke="#86efac" stroke-width="1"/>
+      <text x="370" y="228" text-anchor="middle" font-size="9" fill="#166534">emit to ReaderOutput&lt;T&gt;</text>
+
+      <!-- Sink -->
+      <rect x="476" y="62" width="185" height="185" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1"/>
+      <text x="568" y="80" text-anchor="middle" font-size="10" font-weight="700" fill="#78350f">RocketMQSink (2PC)</text>
+      <rect x="486" y="88" width="165" height="24" rx="4" fill="white" stroke="#fcd34d" stroke-width="1"/>
+      <text x="568" y="104" text-anchor="middle" font-size="9" fill="#92400e">beginTransaction() → Txn</text>
+      <rect x="486" y="118" width="165" height="24" rx="4" fill="white" stroke="#fcd34d" stroke-width="1"/>
+      <text x="568" y="134" text-anchor="middle" font-size="9" fill="#92400e">invoke() → half-message</text>
+      <rect x="486" y="148" width="165" height="24" rx="4" fill="white" stroke="#fcd34d" stroke-width="1"/>
+      <text x="568" y="164" text-anchor="middle" font-size="9" fill="#92400e">preCommit() → snapshot state</text>
+      <rect x="486" y="178" width="165" height="28" rx="4" fill="#fef08a" stroke="#facc15" stroke-width="1"/>
+      <text x="568" y="192" text-anchor="middle" font-size="9" font-weight="700" fill="#78350f">✓ commit() → msg visible</text>
+      <text x="568" y="205" text-anchor="middle" font-size="9" fill="#92400e">✗ abort() → rollback</text>
+      <rect x="486" y="212" width="165" height="24" rx="4" fill="white" stroke="#fcd34d" stroke-width="1"/>
+      <text x="568" y="228" text-anchor="middle" font-size="9" fill="#92400e">TwoPhaseCommitSinkFunction</text>
+
+      <!-- RocketMQ Proxy -->
+      <rect x="30" y="275" width="640" height="48" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
+      <text x="350" y="296" text-anchor="middle" font-size="11" font-weight="700" fill="#4c1d95">RocketMQ 5 Proxy (gRPC :8081)</text>
+      <text x="350" y="312" text-anchor="middle" font-size="9" fill="#6d28d9">单一 gRPC 端点 — 屏蔽 Broker 拓扑变化</text>
+
+      <!-- Broker & NameSrv -->
+      <rect x="700" y="195" width="135" height="50" rx="8" fill="#fff7ed" stroke="#f97316" stroke-width="1"/>
+      <text x="767" y="215" text-anchor="middle" font-size="10" font-weight="600" fill="#9a3412">RocketMQ Broker</text>
+      <text x="767" y="230" text-anchor="middle" font-size="9" fill="#c2410c">:10911 (Remoting)</text>
+      <rect x="700" y="255" width="135" height="50" rx="8" fill="#fff7ed" stroke="#f97316" stroke-width="1"/>
+      <text x="767" y="275" text-anchor="middle" font-size="10" font-weight="600" fill="#9a3412">NameServer</text>
+      <text x="767" y="290" text-anchor="middle" font-size="9" fill="#c2410c">:9876</text>
+
+      <!-- Flink SQL Table API -->
+      <rect x="856" y="30" width="120" height="230" rx="10" fill="#fdf2f8" stroke="#ec4899" stroke-width="1.5"/>
+      <text x="916" y="50" text-anchor="middle" font-size="10" font-weight="700" fill="#9d174d">Flink SQL</text>
+      <rect x="866" y="58" width="100" height="28" rx="5" fill="#fce7f3" stroke="#f9a8d4" stroke-width="1"/>
+      <text x="916" y="71" text-anchor="middle" font-size="9" font-weight="600" fill="#831843">TableFactory</text>
+      <text x="916" y="82" text-anchor="middle" font-size="8" fill="#9d174d">SPI 自动注册</text>
+      <rect x="866" y="92" width="100" height="28" rx="5" fill="#fce7f3" stroke="#f9a8d4" stroke-width="1"/>
+      <text x="916" y="105" text-anchor="middle" font-size="9" font-weight="600" fill="#831843">DynamicTableSource</text>
+      <text x="916" y="116" text-anchor="middle" font-size="8" fill="#9d174d">→ RocketMQSource</text>
+      <rect x="866" y="126" width="100" height="28" rx="5" fill="#fce7f3" stroke="#f9a8d4" stroke-width="1"/>
+      <text x="916" y="139" text-anchor="middle" font-size="9" font-weight="600" fill="#831843">DynamicTableSink</text>
+      <text x="916" y="150" text-anchor="middle" font-size="8" fill="#9d174d">→ RocketMQSink</text>
+      <rect x="866" y="160" width="100" height="40" rx="5" fill="#fce7f3" stroke="#f9a8d4" stroke-width="1"/>
+      <text x="916" y="177" text-anchor="middle" font-size="9" fill="#831843">CREATE TABLE rmq</text>
+      <text x="916" y="189" text-anchor="middle" font-size="9" fill="#831843">WITH ('connector'</text>
+      <text x="916" y="201" text-anchor="middle" font-size="9" fill="#831843">= 'rocketmq')</text>
+
+      <!-- Arrows -->
+      <!-- JM → TM -->
+      <path d="M230 90 L260 90" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+      <text x="244" y="85" text-anchor="middle" font-size="8" fill="#3b82f6">Split</text>
+      <!-- TM Source → Proxy -->
+      <path d="M370 247 L370 275" stroke="#16a34a" stroke-width="1.5" marker-end="url(#arr-green)"/>
+      <!-- TM Sink → Proxy -->
+      <path d="M568 247 L568 275" stroke="#f59e0b" stroke-width="1.5" marker-end="url(#arr-orange)"/>
+      <!-- Proxy → Broker -->
+      <path d="M670 299 L700 220" stroke="#7c3aed" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#arr-purple)"/>
+      <!-- Broker → NameSrv -->
+      <path d="M767 245 L767 255" stroke="#f97316" stroke-width="1" marker-end="url(#arr-orange)"/>
+      <!-- SQL → TM -->
+      <path d="M856 155 L680 155" stroke="#ec4899" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#arr-pink)"/>
+
+      <defs>
+        <marker id="arr-blue" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#3b82f6"/>
+        </marker>
+        <marker id="arr-green" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#16a34a"/>
+        </marker>
+        <marker id="arr-orange" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#f59e0b"/>
+        </marker>
+        <marker id="arr-purple" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#7c3aed"/>
+        </marker>
+        <marker id="arr-pink" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#ec4899"/>
+        </marker>
+      </defs>
+    </svg>
+  </div>
+
+  <!-- Features & Files -->
+  <div class="grid-2">
+    <!-- Feature Matrix -->
+    <div class="card">
+      <div class="card-title"><span class="dot dot-green"></span>功能矩阵</div>
+      <table class="feature-table">
+        <thead>
+          <tr><th>特性</th><th>实现</th><th>保障</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Exactly-Once Source</td>
+            <td>Checkpoint 后 ACK</td>
+            <td><span class="chip chip-green">✓ 已实现</span></td>
+          </tr>
+          <tr>
+            <td>Exactly-Once Sink</td>
+            <td>2PC 事务消息</td>
+            <td><span class="chip chip-green">✓ 已实现</span></td>
+          </tr>
+          <tr>
+            <td>gRPC Proxy</td>
+            <td>SimpleConsumer API</td>
+            <td><span class="chip chip-green">✓ 已实现</span></td>
+          </tr>
+          <tr>
+            <td>Flink SQL</td>
+            <td>DynamicTable SPI</td>
+            <td><span class="chip chip-green">✓ 已实现</span></td>
+          </tr>
+          <tr>
+            <td>TLS / ACL</td>
+            <td>ClientConfiguration</td>
+            <td><span class="chip chip-green">✓ 已实现</span></td>
+          </tr>
+          <tr>
+            <td>FIFO 顺序消息</td>
+            <td>MessageGroup</td>
+            <td><span class="chip chip-blue">⚙ 配置项</span></td>
+          </tr>
+          <tr>
+            <td>动态 Partition 发现</td>
+            <td>30s 周期扫描</td>
+            <td><span class="chip chip-green">✓ 已实现</span></td>
+          </tr>
+          <tr>
+            <td>Watermark 支持</td>
+            <td>born_timestamp</td>
+            <td><span class="chip chip-blue">⚙ 可配置</span></td>
+          </tr>
+          <tr>
+            <td>Shaded JAR</td>
+            <td>gRPC / Protobuf reloc</td>
+            <td><span class="chip chip-green">✓ 已配置</span></td>
+          </tr>
+          <tr>
+            <td>Docker 测试环境</td>
+            <td>Compose + Proxy</td>
+            <td><span class="chip chip-green">✓ 已提供</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Exactly-Once Flow -->
+    <div class="card">
+      <div class="card-title"><span class="dot dot-purple"></span>Exactly-Once 时序（Source）</div>
+      <div class="flow">
+        <div class="flow-step">
+          <div class="step-num step-blue">1</div>
+          <div class="step-body">
+            <h4>Flink Checkpoint N 触发</h4>
+            <p>JobManager 向所有 TaskManager 广播 barrier</p>
+          </div>
+        </div>
+        <div class="flow-step">
+          <div class="step-num step-blue">2</div>
+          <div class="step-body">
+            <h4>Source Reader 轮询消息 M1…Mn</h4>
+            <p>消息设为 Invisible（不可见 30s），暂不 ACK</p>
+          </div>
+        </div>
+        <div class="flow-step">
+          <div class="step-num step-purple">3</div>
+          <div class="step-body">
+            <h4>snapshotState() — 快照 Split 状态</h4>
+            <p>记录当前 offset，写入 StateBackend</p>
+          </div>
+        </div>
+        <div class="flow-step">
+          <div class="step-num step-green">4</div>
+          <div class="step-body">
+            <h4>Checkpoint N 全局完成</h4>
+            <p>所有算子 barrier 对齐，状态持久化成功</p>
+          </div>
+        </div>
+        <div class="flow-step">
+          <div class="step-num step-green">5</div>
+          <div class="step-body">
+            <h4>✅ notifyCheckpointComplete → ACK 所有消息</h4>
+            <p>消息永久消费，即使 Job 重启也不重复消费</p>
+          </div>
+        </div>
+        <div class="flow-step">
+          <div class="step-num step-red">✗</div>
+          <div class="step-body">
+            <h4>若在步骤5前故障</h4>
+            <p>Invisible 超时后消息重新可见 → 从 Checkpoint N-1 恢复 → 幂等重处理</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Project Structure -->
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title"><span class="dot dot-blue"></span>项目文件结构</div>
+      <div class="tree">
+<span class="tree-dir">flink_rocketmq/</span>
+├── <span class="tree-file">pom.xml</span>                          <span class="tree-note"># 父 POM</span>
+├── <span class="tree-file">docker-compose.yml</span>               <span class="tree-note"># RocketMQ 5 + Proxy</span>
+├── <span class="tree-dir">docker/</span>
+│   ├── <span class="tree-file">broker.conf</span>                  <span class="tree-note"># Broker 事务配置</span>
+│   └── <span class="tree-file">proxy.json</span>                   <span class="tree-note"># gRPC Proxy :8081</span>
+├── <span class="tree-file">README.md</span>                        <span class="tree-note"># 完整使用文档</span>
+└── <span class="tree-dir">flink-connector-rocketmq/</span>
+    ├── <span class="tree-file">pom.xml</span>                      <span class="tree-note"># Shade 打包</span>
+    └── <span class="tree-dir">src/main/java/.../</span>
+        ├── <span class="tree-dir">common/</span>
+        │   └── <span class="tree-file">RocketMQConfig.java</span>      <span class="tree-note"># 连接配置 Builder</span>
+        ├── <span class="tree-dir">source/</span>
+        │   ├── <span class="tree-file">RocketMQSource.java</span>      <span class="tree-note"># FLIP-27 Source</span>
+        │   ├── <span class="tree-dir">enumerator/</span>
+        │   │   ├── <span class="tree-file">RocketMQSourceEnumerator</span> <span class="tree-note"># Split 分配</span>
+        │   │   ├── <span class="tree-file">RocketMQSourceEnumState</span>  <span class="tree-note"># 枚举器状态</span>
+        │   │   └── <span class="tree-file">...Serializer</span>
+        │   ├── <span class="tree-dir">reader/</span>
+        │   │   └── <span class="tree-file">RocketMQSourceReader</span>     <span class="tree-note"># Exactly-Once 读</span>
+        │   └── <span class="tree-dir">split/</span>
+        │       ├── <span class="tree-file">RocketMQPartitionSplit</span>   <span class="tree-note"># Split 模型</span>
+        │       └── <span class="tree-file">...Serializer</span>
+        ├── <span class="tree-dir">sink/</span>
+        │   └── <span class="tree-file">RocketMQSink.java</span>        <span class="tree-note"># 2PC TxnSink</span>
+        └── <span class="tree-dir">table/</span>
+            ├── <span class="tree-file">RocketMQConnectorOptions</span> <span class="tree-note"># SQL 配置项</span>
+            ├── <span class="tree-file">RocketMQTableFactory</span>     <span class="tree-note"># SPI 入口</span>
+            ├── <span class="tree-file">RocketMQDynamicTableSource</span>
+            └── <span class="tree-file">RocketMQDynamicTableSink</span>
+      </div>
+    </div>
+
+    <!-- SQL Usage -->
+    <div class="card">
+      <div class="card-title"><span class="dot dot-orange"></span>Flink SQL 用法示例</div>
+      <pre><span class="cmt">-- Source: 从 RocketMQ 读取订单</span>
+<span class="kw">CREATE TABLE</span> <span class="cls">rocketmq_orders</span> (
+  order_id   <span class="cls">STRING</span>,
+  amount     <span class="cls">DECIMAL</span>(18, 2),
+  region     <span class="cls">STRING</span>,
+  event_time <span class="cls">TIMESTAMP</span>(3)
+) <span class="kw">WITH</span> (
+  <span class="str">'connector'</span>        = <span class="str">'rocketmq'</span>,
+  <span class="str">'topic'</span>            = <span class="str">'orders'</span>,
+  <span class="str">'endpoints'</span>        = <span class="str">'proxy:8081'</span>,
+  <span class="str">'consumer-group'</span>   = <span class="str">'flink-group'</span>,
+  <span class="str">'scan.startup.mode'</span>= <span class="str">'latest-offset'</span>,
+  <span class="str">'format'</span>           = <span class="str">'json'</span>
+);
+
+<span class="cmt">-- Sink: Exactly-Once 写入结果</span>
+<span class="kw">CREATE TABLE</span> <span class="cls">rocketmq_result</span> (
+  region  <span class="cls">STRING</span>,
+  total   <span class="cls">DECIMAL</span>(18, 2)
+) <span class="kw">WITH</span> (
+  <span class="str">'connector'</span>         = <span class="str">'rocketmq'</span>,
+  <span class="str">'topic'</span>             = <span class="str">'results'</span>,
+  <span class="str">'endpoints'</span>         = <span class="str">'proxy:8081'</span>,
+  <span class="str">'sink.exactly-once'</span> = <span class="str">'true'</span>,
+  <span class="str">'format'</span>            = <span class="str">'json'</span>
+);
+
+<span class="cmt">-- 流式聚合</span>
+<span class="kw">INSERT INTO</span> rocketmq_result
+<span class="kw">SELECT</span> region, <span class="fn">SUM</span>(amount)
+<span class="kw">FROM</span> rocketmq_orders
+<span class="kw">GROUP BY</span> region,
+  <span class="fn">TUMBLE</span>(event_time, <span class="kw">INTERVAL</span> <span class="str">'1'</span> <span class="kw">MINUTE</span>);</pre>
+    </div>
+  </div>
+
+  <!-- Quick Start -->
+  <div class="card">
+    <div class="card-title"><span class="dot dot-green"></span>快速启动命令</div>
+    <div class="grid-3">
+      <div>
+        <div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:8px;">① 启动 RocketMQ</div>
+        <pre>docker compose up -d
+# 等待 ~30s
+docker compose ps</pre>
+      </div>
+      <div>
+        <div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:8px;">② 构建 Connector JAR</div>
+        <pre>mvn clean package -DskipTests
+# 输出 shaded jar:
+# target/*-jar-with-deps.jar</pre>
+      </div>
+      <div>
+        <div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:8px;">③ 部署到 Flink</div>
+        <pre>cp target/*-jar-with-deps.jar \
+  $FLINK_HOME/lib/
+# 重启 Flink 集群
+flink run -d your-job.jar</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    Flink 2.2.x × RocketMQ 5.5.0 Production Connector &nbsp;·&nbsp; gRPC Proxy &nbsp;·&nbsp; Exactly-Once &nbsp;·&nbsp; SQL
+  </div>
+</div>
+</body>
+</html>
