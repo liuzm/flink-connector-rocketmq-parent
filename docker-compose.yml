@@ -67,7 +67,7 @@ services:
         condition: service_healthy
     environment:
       JAVA_OPT_EXT: "-server -Xms256m -Xmx256m"
-    command: sh mqproxy -n namesrv:9876
+    command: sh mqproxy -n namesrv:9876 -pc /home/rocketmq/rocketmq-5.5.0/conf/rmq-proxy.json
     volumes:
       - ./docker/proxy.json:/home/rocketmq/rocketmq-5.5.0/conf/rmq-proxy.json:ro
     healthcheck:

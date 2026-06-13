@@ -58,6 +58,7 @@ public class RocketMQSourceReader<T> implements SourceReader<T, RocketMQPartitio
     /** Messages buffered for emission to Flink */
     private final Queue<MessageView> fetchedMessages = new ArrayDeque<>();
 
+    /** Consumer used for ACKing messages on checkpoint. May be stale; ACK will build fresh if needed. */
     private SimpleConsumer consumer;
     private boolean noMoreSplits = false;
     private volatile CompletableFuture<Void> availability = new CompletableFuture<>();
@@ -119,7 +120,19 @@ public class RocketMQSourceReader<T> implements SourceReader<T, RocketMQPartitio
 
                 consumer = consumerBuilder.build();
 
-                LOG.info("RocketMQ SimpleConsumer created for group: {}, topic: {}",
+                // Warm-up: do a dummy receive to initialize Proxy internal state.
+                // Without this, the first real receive() may trigger NPE in
+                // ReceiveMessageActivity (Proxy 5.5.0 bug: response-code=50001).
+                try {
+                    LOG.info("Warm-up receive to initialize Proxy state...");
+                    consumer.receive(1, Duration.ofMillis(Math.max(
+                            config.getInvisibleDurationMs(), 10000L)));
+                } catch (Exception warmupEx) {
+                    LOG.warn("Warm-up receive ignored (expected on first init): {}",
+                            warmupEx.getMessage());
+                }
+
+                LOG.warn("RocketMQ SimpleConsumer created for group: {}, topic: {}",
                         config.getConsumerGroup(), config.getTopic());
                 return;
             } catch (Exception e) {
@@ -145,6 +158,9 @@ public class RocketMQSourceReader<T> implements SourceReader<T, RocketMQPartitio
 
     @Override
     public InputStatus pollNext(ReaderOutput<T> output) throws Exception {
+        LOG.warn("RocketMQSourceReader pollNext: fetched={}, pendingAck={}, assignedSplits={}",
+                fetchedMessages.size(), pendingAckMessages.size(), assignedSplits.size());
+
         // Emit any already-fetched messages first
         if (!fetchedMessages.isEmpty()) {
             MessageView msg = fetchedMessages.poll();
@@ -157,33 +173,135 @@ public class RocketMQSourceReader<T> implements SourceReader<T, RocketMQPartitio
         }
 
         // Fetch new batch from RocketMQ
-        try {
-            List<MessageView> messages = consumer.receive(
-                    config.getMaxFetchBatchSize(),
-                    Duration.ofMillis(config.getInvisibleDurationMs()));
+        return doReceiveAndEmit(output);
+    }
 
-            if (messages.isEmpty()) {
-                // Trigger re-poll after a short backoff
-                if (!availability.isDone()) {
+    /**
+     * Poll messages from RocketMQ using the persistent consumer.
+     *
+     * <p>The consumer is NOT closed after each poll — this avoids the overhead
+     * of recreating gRPC connections and consumer group registration on every
+     * poll cycle.
+     *
+     * <p>On RocketMQ Proxy 50001 NPE (ReceiveMessageActivity bug), we rebuild
+     * the consumer and retry once in the same poll. If both attempts fail,
+     * the consumer is marked for rebuild on the next poll.
+     */
+    private InputStatus doReceiveAndEmit(ReaderOutput<T> output) {
+        Exception lastError = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                // Ensure we have a valid consumer
+                if (consumer == null) {
+                    consumer = buildConsumer();
+                    warmUpConsumer(consumer);
+                }
+                SimpleConsumer activeConsumer = consumer;
+
+                LOG.warn("RocketMQSourceReader: Polling topic={}, maxBatch={}, invisible={}ms",
+                        config.getTopic(), config.getMaxFetchBatchSize(), config.getInvisibleDurationMs());
+
+                List<MessageView> messages = activeConsumer.receive(
+                        config.getMaxFetchBatchSize(),
+                        Duration.ofMillis(config.getInvisibleDurationMs()));
+
+                LOG.warn("RocketMQSourceReader: Received {} messages from topic={}",
+                        messages.size(), config.getTopic());
+
+                if (messages.isEmpty()) {
+                    // Always create a fresh availability future and schedule its completion.
+                    // Without this, isAvailable() may return a future that never completes,
+                    // causing the reader to hang forever.
+                    availability = new CompletableFuture<>();
                     CompletableFuture.delayedExecutor(200, TimeUnit.MILLISECONDS)
                             .execute(() -> availability.complete(null));
+                    return InputStatus.NOTHING_AVAILABLE;
                 }
-                return InputStatus.NOTHING_AVAILABLE;
+
+                // Buffer for ACK on checkpoint, and queue for emission
+                pendingAckMessages.addAll(messages);
+                fetchedMessages.addAll(messages);
+
+                LOG.warn("RocketMQSourceReader: Fetched {} msgs from topic {}, pendingAck={}",
+                        messages.size(), config.getTopic(), pendingAckMessages.size());
+
+                MessageView first = fetchedMessages.poll();
+                emitMessage(first, output);
+
+                return InputStatus.MORE_AVAILABLE;
+
+            } catch (Exception e) {
+                lastError = e;
+                String errMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                LOG.warn("RocketMQSourceReader: Error polling (attempt {}/2), rebuilding consumer: {}",
+                        attempt + 1, errMsg);
+                // Consumer may be in bad state (e.g. Proxy 50001 NPE bug) — discard
+                closeConsumerQuietly();
+                consumer = null;
+                // Continue to retry with a fresh consumer
             }
-
-            // Buffer for ACK on checkpoint, and queue for emission
-            pendingAckMessages.addAll(messages);
-            fetchedMessages.addAll(messages);
-
-            MessageView first = fetchedMessages.poll();
-            emitMessage(first, output);
-
-            return InputStatus.MORE_AVAILABLE;
-
-        } catch (Exception e) {
-            LOG.warn("Error polling RocketMQ, will retry: {}", e.getMessage());
-            return InputStatus.NOTHING_AVAILABLE;
         }
+
+        // Both attempts failed
+        LOG.error("RocketMQSourceReader: Failed to poll topic {} after 2 attempts, will retry later",
+                config.getTopic(), lastError);
+        return InputStatus.NOTHING_AVAILABLE;
+    }
+
+    /**
+     * Perform a warm-up receive to initialize Proxy internal state.
+     * Without this, the first real receive() on a new consumer may trigger
+     * NPE in ReceiveMessageActivity (Proxy 5.5.0 bug: response-code=50001).
+     */
+    private void warmUpConsumer(SimpleConsumer consumer) {
+        try {
+            LOG.info("Warm-up receive to initialize Proxy state...");
+            consumer.receive(1, Duration.ofMillis(Math.max(
+                    config.getInvisibleDurationMs(), 10000L)));
+        } catch (Exception e) {
+            LOG.warn("Warm-up receive ignored (expected on first init): {}", e.getMessage());
+        }
+    }
+
+    private void closeConsumerQuietly() {
+        if (consumer != null) {
+            try {
+                consumer.close();
+            } catch (Exception e) {
+                LOG.warn("Error closing consumer: {}", e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Build a fresh SimpleConsumer instance.
+     */
+    private SimpleConsumer buildConsumer() throws Exception {
+        ClientServiceProvider provider = ClientServiceProvider.loadService();
+
+        ClientConfigurationBuilder clientConfigBuilder = ClientConfiguration.newBuilder()
+                .setEndpoints(config.getEndpoints());
+
+        if (config.isTlsEnabled()) {
+            clientConfigBuilder.enableSsl(true);
+        }
+
+        if (config.isAclEnabled()) {
+            SessionCredentialsProvider credentialsProvider =
+                    new StaticSessionCredentialsProvider(
+                            config.getAccessKey(), config.getSecretKey());
+            clientConfigBuilder.setCredentialProvider(credentialsProvider);
+        }
+
+        ClientConfiguration clientConfiguration = clientConfigBuilder.build();
+
+        return provider.newSimpleConsumerBuilder()
+                .setClientConfiguration(clientConfiguration)
+                .setConsumerGroup(config.getConsumerGroup())
+                .setAwaitDuration(Duration.ofMillis(config.getPollTimeoutMs()))
+                .setSubscriptionExpressions(Collections.singletonMap(
+                        config.getTopic(), new FilterExpression(config.getTag())))
+                .build();
     }
 
     private void emitMessage(MessageView msg, ReaderOutput<T> output) {
@@ -209,18 +327,38 @@ public class RocketMQSourceReader<T> implements SourceReader<T, RocketMQPartitio
      */
     @Override
     public void notifyCheckpointComplete(long checkpointId) throws Exception {
-        LOG.debug("Checkpoint {} completed, ACKing {} messages",
+        LOG.warn("Checkpoint {} completed, ACKing {} messages",
                 checkpointId, pendingAckMessages.size());
         List<MessageView> toAck = new ArrayList<>(pendingAckMessages);
         pendingAckMessages.clear();
 
+        // Build a fresh consumer for ACK (existing consumer may be stale due to Proxy bug)
+        SimpleConsumer ackConsumer = null;
+        try {
+            ackConsumer = buildConsumer();
+        } catch (Exception e) {
+            LOG.warn("Failed to build ACK consumer, will use existing: {}", e.getMessage());
+            ackConsumer = consumer;
+        }
+
+        if (ackConsumer == null) {
+            LOG.error("No consumer available for ACK, {} messages will be redelivered", toAck.size());
+            return;
+        }
+
         for (MessageView msg : toAck) {
             try {
-                consumer.ack(msg);
+                ackConsumer.ack(msg);
             } catch (Exception e) {
                 LOG.warn("Failed to ACK message {}, will be redelivered: {}",
                         msg.getMessageId(), e.getMessage());
             }
+        }
+
+        try {
+            ackConsumer.close();
+        } catch (Exception e) {
+            LOG.warn("Error closing ACK consumer: {}", e.getMessage());
         }
     }
 

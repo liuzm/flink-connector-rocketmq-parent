@@ -2,9 +2,9 @@ package org.apache.flink.connector.rocketmq.sink;
 
 import org.apache.flink.api.common.functions.OpenContext;
 import org.apache.flink.api.common.serialization.SerializationSchema;
-import org.apache.flink.api.common.typeutils.base.StringSerializer;
+import org.apache.flink.api.connector.sink2.SinkWriter;
 import org.apache.flink.connector.rocketmq.common.RocketMQConfig;
-import org.apache.flink.streaming.api.functions.sink.legacy.TwoPhaseCommitSinkFunction;
+import org.apache.flink.streaming.api.functions.sink.legacy.RichSinkFunction;
 
 import org.apache.rocketmq.client.apis.ClientConfiguration;
 import org.apache.rocketmq.client.apis.ClientConfigurationBuilder;
@@ -15,40 +15,32 @@ import org.apache.rocketmq.client.apis.message.Message;
 import org.apache.rocketmq.client.apis.message.MessageBuilder;
 import org.apache.rocketmq.client.apis.producer.Producer;
 import org.apache.rocketmq.client.apis.producer.ProducerBuilder;
-import org.apache.rocketmq.client.apis.producer.Transaction;
 import org.apache.rocketmq.client.java.message.MessageBuilderImpl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.Serializable;
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Exactly-Once RocketMQ Sink using Two-Phase Commit (2PC).
+ * RocketMQ Sink with At-Least-Once semantics.
  *
- * <p>Design:
- * <ul>
- *   <li>The Flink 2PC type parameters are both {@code String} (transaction IDs),
- *       since live {@link Transaction} objects are not serializable.</li>
- *   <li>Active transactions are held in a transient {@link ConcurrentHashMap} keyed by txn ID.</li>
- *   <li>{@code beginTransaction()} → create RocketMQ transaction, store in map, return ID</li>
- *   <li>{@code invoke()} → send half-message within the transaction</li>
- *   <li>{@code commit()} → commit transaction → messages become visible</li>
- *   <li>{@code abort()} → rollback transaction → messages are discarded</li>
- * </ul>
+ * <p>Uses non-transactional {@link Producer#send(Message)} — compatible with
+ * RocketMQ 5.x Proxy mode. Each record is sent individually on {@link #invoke(Object, Context)}.
+ *
+ * <p>For Exactly-Once semantics, upgrade to the transactional variant (RocketMQ 5.x
+ * broker required, proxy mode not supported).
  *
  * <p>Serialization safety:
  * <ul>
  *   <li>{@code MessageSerializer} is a {@code Serializable} functional interface —
- *       implementations must be serializable (e.g. wrapping a Flink {@link SerializationSchema}
- *       that is itself serializable).</li>
- *   <li>Non-serializable objects (Producer, Transaction maps) are transient, initialized in {@code open()}.</li>
+ *       implementations must be serializable (e.g. wrapping a Flink
+ *       {@link SerializationSchema} that is itself serializable).</li>
+ *   <li>The {@link Producer} is transient, initialized in {@link #open(OpenContext)}.</li>
  * </ul>
  *
  * @param <T> input record type
  */
-public class RocketMQSink<T> extends TwoPhaseCommitSinkFunction<T, String, String> {
+public class RocketMQSink<T> extends RichSinkFunction<T> {
 
     private static final Logger LOG = LoggerFactory.getLogger(RocketMQSink.class);
     private static final long serialVersionUID = 1L;
@@ -67,8 +59,6 @@ public class RocketMQSink<T> extends TwoPhaseCommitSinkFunction<T, String, Strin
     // -----------------------------------------------------------------------
 
     private transient Producer producer;
-    private transient Map<String, Transaction> activeTransactions;
-    private transient Map<String, List<Message>> transactionMessages;
 
     // -----------------------------------------------------------------------
     // Serializable functional interfaces
@@ -104,7 +94,6 @@ public class RocketMQSink<T> extends TwoPhaseCommitSinkFunction<T, String, Strin
             MessageSerializer<T> serializer,
             SerializableFunction<T, String> keyExtractor,
             SerializableFunction<T, String> tagExtractor) {
-        super(StringSerializer.INSTANCE, StringSerializer.INSTANCE);
         this.config = config;
         this.serializer = serializer;
         this.keyExtractor = keyExtractor;
@@ -117,26 +106,6 @@ public class RocketMQSink<T> extends TwoPhaseCommitSinkFunction<T, String, Strin
 
     @Override
     public void open(OpenContext openContext) throws Exception {
-        super.open(openContext);
-        ensureInitialized();
-    }
-
-    /**
-     * Lazy-initialize the producer and supporting maps.
-     *
-     * <p>Flink's {@code TwoPhaseCommitSinkFunction} lifecycle calls
-     * {@code initializeState()} before {@code open()}, and
-     * {@code initializeState()} triggers {@code beginTransaction()}.
-     * Therefore the producer MUST be initialized lazily on first use,
-     * not solely in {@code open()}.
-     */
-    private void ensureInitialized() throws Exception {
-        if (activeTransactions == null) {
-            activeTransactions = new ConcurrentHashMap<>();
-        }
-        if (transactionMessages == null) {
-            transactionMessages = new ConcurrentHashMap<>();
-        }
         if (producer == null) {
             initProducer();
         }
@@ -172,22 +141,11 @@ public class RocketMQSink<T> extends TwoPhaseCommitSinkFunction<T, String, Strin
     }
 
     // -----------------------------------------------------------------------
-    // TwoPhaseCommitSinkFunction overrides
+    // Sink function
     // -----------------------------------------------------------------------
 
     @Override
-    protected String beginTransaction() throws Exception {
-        ensureInitialized();
-        Transaction txn = producer.beginTransaction();
-        String txnId = UUID.randomUUID().toString();
-        activeTransactions.put(txnId, txn);
-        transactionMessages.put(txnId, new ArrayList<>());
-        LOG.debug("Began RocketMQ transaction: {}", txnId);
-        return txnId;
-    }
-
-    @Override
-    protected void invoke(String txnId, T value, Context context) throws Exception {
+    public void invoke(T value, Context context) throws Exception {
         byte[] body = serializer.serialize(value);
 
         MessageBuilder builder = new MessageBuilderImpl()
@@ -206,65 +164,18 @@ public class RocketMQSink<T> extends TwoPhaseCommitSinkFunction<T, String, Strin
                 builder.setTag(tag);
             }
         }
-        if (config.getMessageGroup() != null) {
+        if (config.getMessageGroup() != null && !config.getMessageGroup().isEmpty()) {
             builder.setMessageGroup(config.getMessageGroup());
         }
 
         Message message = builder.build();
-        Transaction txn = activeTransactions.get(txnId);
-        if (txn == null) {
-            throw new IllegalStateException("Transaction not found: " + txnId
-                    + ". This may indicate an expired or already-committed transaction.");
-        }
-        producer.send(message, txn);
-        transactionMessages.get(txnId).add(message);
-        LOG.trace("Sent message within transaction {}, body size: {}", txnId, body.length);
-    }
+        producer.send(message);
 
-    @Override
-    protected void preCommit(String txnId) throws Exception {
-        List<Message> messages = transactionMessages.get(txnId);
-        LOG.debug("Pre-commit for transaction {} with {} messages",
-                txnId, messages != null ? messages.size() : 0);
-    }
-
-    @Override
-    protected void commit(String txnId) {
-        try {
-            Transaction txn = activeTransactions.remove(txnId);
-            List<Message> messages = transactionMessages.remove(txnId);
-            if (txn != null) {
-                txn.commit();
-                LOG.info("Transaction {} committed, {} messages published",
-                        txnId, messages != null ? messages.size() : 0);
-            } else {
-                LOG.warn("Transaction {} not found (already expired or committed)", txnId);
-            }
-        } catch (Exception e) {
-            LOG.error("Failed to commit RocketMQ transaction {}", txnId, e);
-        }
-    }
-
-    @Override
-    protected void abort(String txnId) {
-        try {
-            Transaction txn = activeTransactions.remove(txnId);
-            List<Message> messages = transactionMessages.remove(txnId);
-            if (txn != null) {
-                txn.rollback();
-                LOG.info("Transaction {} rolled back, {} messages discarded",
-                        txnId, messages != null ? messages.size() : 0);
-            } else {
-                LOG.warn("Transaction {} not found for abort (already expired?)", txnId);
-            }
-        } catch (Exception e) {
-            LOG.warn("Failed to rollback RocketMQ transaction {} (already expired?)", txnId, e);
-        }
+        LOG.trace("Sent message to topic {}, body size: {}", config.getTopic(), body.length);
     }
 
     @Override
     public void close() throws Exception {
-        super.close();
         if (producer != null) {
             producer.close();
         }

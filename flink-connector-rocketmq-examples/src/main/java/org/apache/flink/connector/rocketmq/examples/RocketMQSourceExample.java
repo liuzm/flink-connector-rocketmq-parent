@@ -9,6 +9,7 @@ import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 
 import org.apache.rocketmq.client.apis.message.MessageView;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -34,6 +35,7 @@ public class RocketMQSourceExample {
         // Step 1: 创建 Flink 执行环境
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(1); // 便于观察输出
+        env.enableCheckpointing(5000);
 
         // Step 2: 创建 RocketMQ 配置
         RocketMQConfig config = RocketMQConfig.builder()
@@ -51,7 +53,10 @@ public class RocketMQSourceExample {
         // Step 3: 创建消息反序列化器
         // MessageDeserializer 是 RocketMQSource 的内部接口
         RocketMQSource.MessageDeserializer<String> deserializer = messageView -> {
-            String body = new String(messageView.getBody().array(), StandardCharsets.UTF_8);
+            ByteBuffer bodyBuf = messageView.getBody();
+            byte[] bodyBytes = new byte[bodyBuf.remaining()];
+            bodyBuf.get(bodyBytes);
+            String body = new String(bodyBytes, StandardCharsets.UTF_8);
             System.out.println("[Deserializer] Received message: " +
                     "topic=" + messageView.getTopic() +
                     ", tag=" + messageView.getTag().orElse("") +
@@ -67,10 +72,12 @@ public class RocketMQSourceExample {
                 .build();
 
         // Step 5: 将 Source 添加到 Flink 作业
+        // 注意：由于类型擦除，必须显式指定输出类型
         DataStream<String> stream = env.fromSource(
-                source,
-                WatermarkStrategy.noWatermarks(),
-                "RocketMQ Source");
+                        source,
+                        WatermarkStrategy.noWatermarks(),
+                        "RocketMQ Source")
+                .returns(TypeInformation.of(String.class));
 
         // Step 6: 处理消息（这里只是打印）
         stream.map(message -> {

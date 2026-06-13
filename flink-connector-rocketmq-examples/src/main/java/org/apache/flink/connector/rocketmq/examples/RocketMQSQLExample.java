@@ -36,7 +36,7 @@ public class RocketMQSQLExample {
         String sourceDDL = "CREATE TABLE rocketmq_source (" +
                 "  id INT," +
                 "  message STRING," +
-                "  timestamp BIGINT" +
+                "  ts BIGINT" +                    // timestamp 是保留关键字，改用 ts
                 ") WITH (" +
                 "  'connector' = 'rocketmq'," +
                 "  'topic' = 'test-sql-source'," +
@@ -47,14 +47,14 @@ public class RocketMQSQLExample {
                 "  'scan.poll-timeout-ms' = '3000'," +
                 "  'scan.invisible-duration-ms' = '30000'," +  // 必须 > checkpoint interval * 3
                 "  'tls.enabled' = 'false'," +
-                "  'format' = 'csv'" +  // 使用 CSV 格式（内置，无需额外依赖）
+                "  'format' = 'csv'" +                    // 使用 CSV 格式（内置，无需额外依赖）
                 ")";
 
         // Step 3: 创建 Sink 表（写入 RocketMQ）
         String sinkDDL = "CREATE TABLE rocketmq_sink (" +
                 "  id INT," +
                 "  message STRING," +
-                "  timestamp BIGINT" +
+                "  ts BIGINT" +                     // timestamp 是保留关键字，改用 ts
                 ") WITH (" +
                 "  'connector' = 'rocketmq'," +
                 "  'topic' = 'test-sql-sink'," +
@@ -62,7 +62,7 @@ public class RocketMQSQLExample {
                 "  'producer-group' = 'flink-sql-producer-group'," +
                 "  'sink.exactly-once' = 'true'," +  // 启用 Exactly-Once
                 "  'tls.enabled' = 'false'," +
-                "  'format' = 'csv'" +  // 使用 CSV 格式
+                "  'format' = 'csv'" +                    // 使用 CSV 格式
                 ")";
 
         // Step 4: 执行 DDL
@@ -75,7 +75,7 @@ public class RocketMQSQLExample {
         // Step 5: 执行 SQL 查询（ETL）
         // 示例：简单的数据透传
         String insertSQL = "INSERT INTO rocketmq_sink " +
-                "SELECT id, message, timestamp " +
+                "SELECT id, message, ts " +           // 列名改为 ts
                 "FROM rocketmq_source " +
                 "WHERE id > 0";  // 简单的过滤条件
 

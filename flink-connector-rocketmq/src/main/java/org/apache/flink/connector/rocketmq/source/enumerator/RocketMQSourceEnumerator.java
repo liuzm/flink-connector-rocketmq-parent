@@ -54,7 +54,7 @@ public class RocketMQSourceEnumerator
     /** Pending readers awaiting split assignment: subtaskId -> request count */
     private final Map<Integer, Integer> pendingReaders;
 
-    private final ScheduledExecutorService partitionDiscoveryExecutor;
+    private ScheduledExecutorService partitionDiscoveryExecutor;
 
     public RocketMQSourceEnumerator(
             RocketMQConfig config,
@@ -63,8 +63,7 @@ public class RocketMQSourceEnumerator
         this.config = config;
         this.context = context;
         this.pendingReaders = new HashMap<>();
-        this.partitionDiscoveryExecutor = Executors.newSingleThreadScheduledExecutor(
-                r -> new Thread(r, "rocketmq-partition-discovery"));
+        this.partitionDiscoveryExecutor = null;
 
         if (restoredState != null) {
             this.assignedSplits = new HashMap<>(restoredState.getAssignedSplits());
@@ -79,6 +78,13 @@ public class RocketMQSourceEnumerator
     @Override
     public void start() {
         LOG.info("Starting RocketMQ source enumerator for topic: {}", config.getTopic());
+
+        // Re-create executor if it was terminated by a previous close()
+        if (partitionDiscoveryExecutor == null || partitionDiscoveryExecutor.isTerminated()) {
+            this.partitionDiscoveryExecutor = Executors.newSingleThreadScheduledExecutor(
+                    r -> new Thread(r, "rocketmq-partition-discovery"));
+        }
+
         // Initial discovery
         discoverPartitions();
 
@@ -123,7 +129,10 @@ public class RocketMQSourceEnumerator
     @Override
     public void close() {
         LOG.info("Closing RocketMQ source enumerator");
-        partitionDiscoveryExecutor.shutdownNow();
+        if (partitionDiscoveryExecutor != null) {
+            partitionDiscoveryExecutor.shutdownNow();
+            partitionDiscoveryExecutor = null;
+        }
     }
 
     // ---------------------------------------------------------------------------

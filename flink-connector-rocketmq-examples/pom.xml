@@ -15,7 +15,7 @@
   <name>Flink RocketMQ Connector Examples</name>
   <description>
     Runnable examples for Flink RocketMQ 5 Connector.
-    All dependencies are compile scope for easy IDE execution.
+    All Flink dependencies are compile scope for easy IDE execution.
   </description>
 
   <dependencies>
@@ -26,7 +26,13 @@
       <version>${project.version}</version>
     </dependency>
 
-    <!-- ===== Flink APIs (compile scope for local execution) ===== -->
+    <!-- ===== Flink Core (transitive deps not resolved due to provided in main module) ===== -->
+    <dependency>
+      <groupId>org.apache.flink</groupId>
+      <artifactId>flink-core</artifactId>
+      <version>${flink.version}</version>
+      <scope>compile</scope>
+    </dependency>
     <dependency>
       <groupId>org.apache.flink</groupId>
       <artifactId>flink-streaming-java</artifactId>
@@ -36,6 +42,12 @@
     <dependency>
       <groupId>org.apache.flink</groupId>
       <artifactId>flink-table-api-java</artifactId>
+      <version>${flink.version}</version>
+      <scope>compile</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.flink</groupId>
+      <artifactId>flink-table-common</artifactId>
       <version>${flink.version}</version>
       <scope>compile</scope>
     </dependency>
@@ -63,8 +75,28 @@
       <version>${flink.version}</version>
       <scope>compile</scope>
     </dependency>
+    <dependency>
+      <groupId>org.apache.flink</groupId>
+      <artifactId>flink-clients</artifactId>
+      <version>${flink.version}</version>
+      <scope>compile</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.flink</groupId>
+      <artifactId>flink-csv</artifactId>
+      <version>${flink.version}</version>
+      <scope>compile</scope>
+    </dependency>
 
-    <!-- ===== CSV Format (built-in, no extra dependency needed) ===== -->
+    <!-- ===== RocketMQ Client ===== -->
+    <dependency>
+      <groupId>org.apache.rocketmq</groupId>
+      <artifactId>rocketmq-client-java</artifactId>
+      <version>${rocketmq.version}</version>
+      <scope>compile</scope>
+    </dependency>
+
+    <!-- ===== Logging (runtime) ===== -->
     <dependency>
       <groupId>org.apache.logging.log4j</groupId>
       <artifactId>log4j-slf4j-impl</artifactId>
