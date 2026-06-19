@@ -1,8 +1,6 @@
 package org.apache.flink.connector.rocketmq.sink;
 
 import org.apache.flink.api.common.functions.OpenContext;
-import org.apache.flink.api.common.serialization.SerializationSchema;
-import org.apache.flink.api.connector.sink2.SinkWriter;
 import org.apache.flink.connector.rocketmq.common.RocketMQConfig;
 import org.apache.flink.streaming.api.functions.sink.legacy.RichSinkFunction;
 

@@ -74,7 +74,14 @@ public class RocketMQSourceReader<T> implements SourceReader<T, RocketMQPartitio
 
     @Override
     public void start() {
-        LOG.info("Starting RocketMQSourceReader, subtask: {}", context.getIndexOfSubtask());
+        LOG.warn("Starting RocketMQSourceReader, subtask: {}", context.getIndexOfSubtask());
+        // Initialize the deserializer (important for DeserializationSchema implementations
+        // like JSON/Avro which allocate internal state in open()).
+        try {
+            deserializer.open();
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to open deserializer", e);
+        }
         initConsumerWithRetry();
     }
 

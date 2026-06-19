@@ -10,6 +10,7 @@ import org.apache.flink.connector.rocketmq.source.split.*;
 import org.apache.flink.core.io.SimpleVersionedSerializer;
 import org.apache.rocketmq.client.apis.message.MessageView;
 
+import java.io.IOException;
 import java.io.Serializable;
 import java.nio.ByteBuffer;
 
@@ -99,20 +100,33 @@ public class RocketMQSource<T> implements Source<T, RocketMQPartitionSplit, Rock
     /**
      * Serializable function that deserializes a RocketMQ {@link MessageView} into
      * a typed record. Implementations MUST be serializable because Flink ships
-     * the Source (including this deserializer) from JobManager to TaskManaders.
+     * the Source (including this deserializer) from JobManager to TaskManagers.
+     *
+     * <p>Lifecycle: {@link #open()} is called once before the first
+     * {@link #deserialize(MessageView)} call. Override it when the implementation
+     * needs initialization (e.g. Flink's {@link DeserializationSchema} subclasses
+     * allocate internal state in {@code open()}).
      *
      * @param <T> output type
      */
-    @FunctionalInterface
     public interface MessageDeserializer<T> extends Serializable {
+
+        /**
+         * Called once when the reader is started. Override to initialize state.
+         * Default is a no-op so that lambda implementations are unaffected.
+         */
+        default void open() throws IOException {}
+
         T deserialize(MessageView message) throws Exception;
     }
 
     /**
      * Adapter that wraps a Flink {@link DeserializationSchema} into a
-     * {@link MessageDeserializer}. Flink guarantees that all format-provided
-     * {@link DeserializationSchema} instances are Java-Serializable, so this
-     * adapter is safe to capture in a serializable lambda.
+     * {@link MessageDeserializer}.
+     *
+     * <p>Calls {@link DeserializationSchema#open} during {@link #open()} so that
+     * JSON / Avro / Protobuf schemas can allocate their internal state (e.g.
+     * {@code reusableCollectList}) before the first {@link #deserialize} call.
      */
     public static final class DeserializationSchemaAdapter<T>
             implements MessageDeserializer<T> {
@@ -123,6 +137,30 @@ public class RocketMQSource<T> implements Source<T, RocketMQPartitionSplit, Rock
 
         public DeserializationSchemaAdapter(DeserializationSchema<T> schema) {
             this.schema = schema;
+        }
+
+        @Override
+        public void open() throws IOException {
+            try {
+                schema.open(new DeserializationSchema.InitializationContext() {
+                    @Override
+                    public org.apache.flink.metrics.MetricGroup getMetricGroup() {
+                        return new org.apache.flink.metrics.groups.UnregisteredMetricsGroup();
+                    }
+                    @Override
+                    public org.apache.flink.util.UserCodeClassLoader getUserCodeClassLoader() {
+                        ClassLoader cl = Thread.currentThread().getContextClassLoader();
+                        return new org.apache.flink.util.UserCodeClassLoader() {
+                            @Override
+                            public ClassLoader asClassLoader() { return cl; }
+                            @Override
+                            public void registerReleaseHookIfAbsent(String token, Runnable hook) {}
+                        };
+                    }
+                });
+            } catch (Exception e) {
+                throw new IOException("Failed to open DeserializationSchema: " + e.getMessage(), e);
+            }
         }
 
         @Override
